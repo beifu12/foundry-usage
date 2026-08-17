@@ -286,7 +286,17 @@ def test_writes_five_sheet_formula_driven_workbook(tmp_path):
         "字段说明",
     ]
     assert workbook["核对总览"]["A1"].value == "Foundry 用量核对总览"
-    assert workbook["核对总览"]["B8"].value == "=SUM('Azure分钟用量'!G:G)"
+    assert workbook["核对总览"]["B8"].value == (
+        '=SUMIF(\'Azure分钟用量\'!B:B,"azure_openai",\'Azure分钟用量\'!G:G)'
+    )
+    assert workbook["核对总览"]["D15"].value == "Models 指标（独立口径）"
+    assert workbook["核对总览"]["E17"].value == (
+        '=SUMIF(\'Azure分钟用量\'!B:B,"models",\'Azure分钟用量\'!G:G)'
+    )
+    assert workbook["核对总览"]["F17"].value == (
+        '=SUMIF(\'分钟对账\'!D:D,"models",\'分钟对账\'!I:I)'
+    )
+    assert workbook["核对总览"]["G17"].value == "=F17-E17"
     assert workbook["分钟对账"].freeze_panes == "A4"
     assert workbook["Azure分钟用量"].freeze_panes == "A4"
     assert workbook["请求状态"].freeze_panes == "A4"

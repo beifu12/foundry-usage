@@ -146,7 +146,7 @@ def _set_widths(worksheet, headers: list[str], rows: Iterable[list[object]]) -> 
             if index - 1 < len(row) and row[index - 1] is not None:
                 longest = max(longest, len(str(row[index - 1])))
         worksheet.column_dimensions[get_column_letter(index)].width = min(
-            max(longest + 2, 11), 42
+            max(longest + 4, 12), 45
         )
 
 
@@ -215,7 +215,9 @@ def _write_table_sheet(
 
     for column, header in enumerate(safe_headers, start=1):
         _style_header(worksheet.cell(row=3, column=column, value=header))
-    worksheet.row_dimensions[3].height = 34
+    worksheet.row_dimensions[3].height = (
+        54 if any(len(str(header)) > 32 for header in safe_headers) else 38
+    )
 
     for row_index, row in enumerate(rows_to_write, start=4):
         for column, value in enumerate(row, start=1):
@@ -298,10 +300,12 @@ def _overview_metric_block(
     azure_column: str,
     new_api_column: str,
     new_api_configured: bool,
+    family: str,
+    family_label: str,
 ) -> None:
     labels = (
-        f"Azure {label}",
-        f"New API {label}",
+        f"Azure {family_label} {label}",
+        f"New API（匹配 {family_label}）{label}",
         "差异（New API - Azure）",
         "差异率（以 New API 为基准）",
     )
@@ -317,13 +321,19 @@ def _overview_metric_block(
     worksheet.cell(
         row=start_row,
         column=2,
-        value=f"=SUM('Azure分钟用量'!{azure_column}:{azure_column})",
+        value=(
+            f'=SUMIF(\'Azure分钟用量\'!B:B,"{family}",'
+            f"'Azure分钟用量'!{azure_column}:{azure_column})"
+        ),
     )
     if new_api_configured:
         worksheet.cell(
             row=start_row + 1,
             column=2,
-            value=f"=SUM('分钟对账'!{new_api_column}:{new_api_column})",
+            value=(
+                f'=SUMIF(\'分钟对账\'!D:D,"{family}",'
+                f"'分钟对账'!{new_api_column}:{new_api_column})"
+            ),
         )
     else:
         worksheet.cell(row=start_row + 1, column=2, value="未配置")
@@ -352,8 +362,99 @@ def _overview_metric_block(
         value_cell.number_format = "0.00%" if row == start_row + 3 else "#,##0"
 
 
+def _write_models_summary(worksheet, *, new_api_configured: bool) -> None:
+    worksheet.merge_cells("D15:H15")
+    title = worksheet["D15"]
+    title.value = "Models 指标（独立口径）"
+    title.font = _font(bold=True, color=WHITE, size=11)
+    title.fill = PatternFill("solid", fgColor=DARK_BLUE)
+    title.alignment = Alignment(horizontal="left", vertical="center")
+    headers = ["指标", "Azure Models", "New API（匹配 Models）", "差异", "差异率"]
+    for column, header in enumerate(headers, start=4):
+        _style_header(worksheet.cell(row=16, column=column, value=header))
+    fields = (
+        ("请求数", "G", "I"),
+        ("输入 Token", "M", "M"),
+        ("输出 Token", "N", "P"),
+        ("总 Token", "O", "S"),
+        ("缓存读取 Token", "Q", "V"),
+        ("通用缓存写入 Token", "R", "Y"),
+        ("5 分钟缓存写入 Token", "S", "AB"),
+        ("1 小时缓存写入 Token", "T", "AE"),
+    )
+    for row, (label, azure_column, new_column) in enumerate(fields, start=17):
+        worksheet.cell(row=row, column=4, value=label)
+        worksheet.cell(
+            row=row,
+            column=5,
+            value=(
+                '=SUMIF(\'Azure分钟用量\'!B:B,"models",'
+                f"'Azure分钟用量'!{azure_column}:{azure_column})"
+            ),
+        )
+        worksheet.cell(
+            row=row,
+            column=6,
+            value=(
+                '=SUMIF(\'分钟对账\'!D:D,"models",'
+                f"'分钟对账'!{new_column}:{new_column})"
+                if new_api_configured
+                else "未配置"
+            ),
+        )
+        worksheet.cell(
+            row=row,
+            column=7,
+            value=(
+                f"=F{row}-E{row}"
+                if new_api_configured
+                else ""
+            ),
+        )
+        worksheet.cell(
+            row=row,
+            column=8,
+            value=(
+                f'=IF(OR(F{row}="",F{row}=0,ISTEXT(F{row})),"",G{row}/F{row})'
+                if new_api_configured
+                else ""
+            ),
+        )
+        for column in range(4, 9):
+            cell = worksheet.cell(row=row, column=column)
+            cell.font = _font(bold=column in {4, 5, 6})
+            cell.border = _thin_border()
+            cell.fill = PatternFill(
+                "solid", fgColor=LIGHT_BLUE if column in {4, 5, 6} else PALE_YELLOW
+            )
+            cell.number_format = "0.00%" if column == 8 else "#,##0"
+
+    worksheet["D27"] = "New API 匹配异常行"
+    worksheet["E27"] = (
+        '=COUNTIF(\'分钟对账\'!B:B,"*unmatched")+'
+        'COUNTIF(\'分钟对账\'!B:B,"ambiguous*")'
+        if new_api_configured
+        else "未配置"
+    )
+    worksheet["D28"] = "New API 未匹配请求"
+    worksheet["E28"] = (
+        '=SUMIF(\'分钟对账\'!B:B,"new_api_unmatched",\'分钟对账\'!I:I)'
+        if new_api_configured
+        else "未配置"
+    )
+    worksheet.merge_cells("F27:H28")
+    worksheet["F27"] = "非零时请下钻“分钟对账”，检查部署/模型匹配及差异列。"
+    worksheet["F27"].alignment = Alignment(wrap_text=True, vertical="center")
+    for row in (27, 28):
+        for column in range(4, 9):
+            cell = worksheet.cell(row=row, column=column)
+            cell.font = _font(bold=column in {4, 5}, color=WARNING_RED)
+            cell.fill = PatternFill("solid", fgColor=PALE_YELLOW)
+            cell.border = _thin_border()
+
+
 def _write_overview(worksheet, report_dir: Path, new_api_status: str) -> None:
-    _style_title(worksheet, "Foundry 用量核对总览", 6)
+    _style_title(worksheet, "Foundry 用量核对总览", 8)
     worksheet.sheet_view.showGridLines = False
     info = _read_run_info(report_dir)
     metadata = (
@@ -397,12 +498,16 @@ def _write_overview(worksheet, report_dir: Path, new_api_status: str) -> None:
             azure_column=azure_column,
             new_api_column=new_column,
             new_api_configured=configured,
+            family="azure_openai",
+            family_label="OpenAI",
         )
 
     worksheet["D7"] = "Azure 请求状态"
     _style_header(worksheet["D7"])
-    worksheet["E7"] = "请求数"
+    worksheet["E7"] = "Azure OpenAI"
     _style_header(worksheet["E7"])
+    worksheet["F7"] = "Models"
+    _style_header(worksheet["F7"])
     status_rows = (
         (8, "成功", "H"),
         (9, "429", "I"),
@@ -412,14 +517,35 @@ def _write_overview(worksheet, report_dir: Path, new_api_status: str) -> None:
     )
     for row, label, column in status_rows:
         worksheet.cell(row=row, column=4, value=label)
-        worksheet.cell(row=row, column=5, value=f"=SUM('Azure分钟用量'!{column}:{column})")
-        for cell in (worksheet.cell(row=row, column=4), worksheet.cell(row=row, column=5)):
+        worksheet.cell(
+            row=row,
+            column=5,
+            value=(
+                '=SUMIF(\'Azure分钟用量\'!B:B,"azure_openai",'
+                f"'Azure分钟用量'!{column}:{column})"
+            ),
+        )
+        worksheet.cell(
+            row=row,
+            column=6,
+            value=(
+                '=SUMIF(\'Azure分钟用量\'!B:B,"models",'
+                f"'Azure分钟用量'!{column}:{column})"
+            ),
+        )
+        for cell in (
+            worksheet.cell(row=row, column=4),
+            worksheet.cell(row=row, column=5),
+            worksheet.cell(row=row, column=6),
+        ):
             cell.font = _font(bold=label in {"429", "5xx"}, color=WARNING_RED if label in {"429", "5xx"} else "000000")
             cell.border = _thin_border()
             cell.fill = PatternFill("solid", fgColor=WARNING_FILL if label in {"429", "5xx"} else LIGHT_BLUE)
             cell.number_format = "#,##0"
 
-    worksheet.merge_cells("A49:F52")
+    _write_models_summary(worksheet, new_api_configured=configured)
+
+    worksheet.merge_cells("A49:H52")
     boundary = worksheet["A49"]
     boundary.value = (
         "口径边界：本文件用于 Azure Monitor 与可选 New API 的用量核对，不是 Azure 最终账单，"
@@ -430,12 +556,14 @@ def _write_overview(worksheet, report_dir: Path, new_api_status: str) -> None:
     boundary.border = _thin_border()
     boundary.alignment = Alignment(wrap_text=True, vertical="center")
     worksheet.row_dimensions[49].height = 48
-    worksheet.column_dimensions["A"].width = 32
+    worksheet.column_dimensions["A"].width = 44
     worksheet.column_dimensions["B"].width = 24
     worksheet.column_dimensions["C"].width = 3
     worksheet.column_dimensions["D"].width = 20
     worksheet.column_dimensions["E"].width = 18
-    worksheet.column_dimensions["F"].width = 12
+    worksheet.column_dimensions["F"].width = 24
+    worksheet.column_dimensions["G"].width = 18
+    worksheet.column_dimensions["H"].width = 18
 
 
 def _write_field_guide(worksheet) -> None:
