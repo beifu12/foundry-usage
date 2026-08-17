@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 
 import azure_foundry_metrics_audit as metrics
+import excel_report
 
 
 class AppError(RuntimeError):
@@ -818,6 +819,7 @@ def write_new_api_outputs(
 
 
 REPORT_DESCRIPTIONS = {
+    "foundry_usage_reconciliation.xlsx": "Customer-readable usage reconciliation workbook",
     "usage_by_minute.csv": "Minute TPM/RPM, status, and cache-usage view",
     "summary.csv": "Azure request and token reconciliation summary",
     "requests_by_status.csv": "Azure requests split by status and dimensions",
@@ -834,6 +836,12 @@ REPORT_DESCRIPTIONS = {
 }
 
 OUTPUT_TABLE_SPECS = [
+    (
+        "foundry_usage_reconciliation.xlsx",
+        "summary/PT1M",
+        "overview,minute comparison,Azure usage,status",
+        "Customer-readable usage reconciliation workbook",
+    ),
     (
         "usage_by_minute.csv",
         "PT1M",
@@ -894,7 +902,17 @@ def _csv_data_row_count(path: Path) -> int:
 def format_output_table(report_dir: str | Path) -> list[str]:
     directory = Path(report_dir)
     rows = [
-        (name, grain, str(_csv_data_row_count(directory / name)), fields, purpose)
+        (
+            name,
+            grain,
+            (
+                str(_csv_data_row_count(directory / name))
+                if (directory / name).suffix.lower() == ".csv"
+                else "-"
+            ),
+            fields,
+            purpose,
+        )
         for name, grain, fields, purpose in OUTPUT_TABLE_SPECS
         if (directory / name).is_file()
     ]
@@ -946,12 +964,13 @@ New API records: {new_api_records}
 
 Start here
 ----------
-1. diagnostics.txt - check errors, empty metrics, overlap, retries, and truncation.
-2. summary.csv - review Azure request and token totals by family/deployment/model.
-3. usage_by_minute.csv - review Azure TPM/RPM and status totals by UTC minute.
-4. new_api_azure_comparison.csv - compare New API and Azure by UTC minute.
-5. requests_by_status.csv and token_usage.csv - investigate detailed differences.
-6. new_api_field_mapping.csv - understand how New API fields map to this report.
+1. foundry_usage_reconciliation.xlsx - review the customer-readable overview and minute reconciliation.
+2. diagnostics.txt - check errors, empty metrics, overlap, retries, and truncation.
+3. summary.csv - review Azure request and token totals by family/deployment/model.
+4. usage_by_minute.csv - review Azure TPM/RPM and status totals by UTC minute.
+5. new_api_azure_comparison.csv - compare New API and Azure by UTC minute.
+6. requests_by_status.csv and token_usage.csv - investigate detailed differences.
+7. new_api_field_mapping.csv - understand how New API fields map to this report.
 
 Important boundaries
 --------------------
@@ -1020,6 +1039,23 @@ def _utc_epoch(value: str) -> int:
 def _append_report_diagnostic(report_dir: Path, message: str) -> None:
     with (report_dir / "diagnostics.txt").open("a", encoding="utf-8") as handle:
         handle.write(f"- {message}\n")
+
+
+def generate_excel_report(
+    report_dir: str | Path, *, new_api_status: str
+) -> Path | None:
+    directory = Path(report_dir)
+    try:
+        return excel_report.write_usage_reconciliation_workbook(
+            directory, new_api_status=new_api_status
+        )
+    except Exception as exc:
+        _append_report_diagnostic(
+            directory,
+            "Excel workbook generation failed; CSV files remain usable: "
+            + str(metrics.sanitize_for_output(str(exc))),
+        )
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1092,6 +1128,7 @@ def main(argv: list[str] | None = None) -> int:
                     + str(metrics.sanitize_for_output(str(exc))),
                 )
 
+        generate_excel_report(report_dir, new_api_status=new_api_status)
         write_report_guidance(
             report_dir,
             start_time_utc=config.start_time_utc,

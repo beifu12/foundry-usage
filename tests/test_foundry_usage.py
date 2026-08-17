@@ -535,6 +535,7 @@ def test_format_output_table_lists_grain_rows_fields_and_purpose(tmp_path):
     (report_dir / "summary.csv").write_text(
         "family,request_total\nazure_openai,2\n", encoding="utf-8-sig"
     )
+    (report_dir / "foundry_usage_reconciliation.xlsx").write_bytes(b"synthetic")
 
     lines = app.format_output_table(report_dir)
     output = "\n".join(lines)
@@ -544,6 +545,73 @@ def test_format_output_table_lists_grain_rows_fields_and_purpose(tmp_path):
     assert "1" in output
     assert "rpm,input_tpm,output_tpm" in output
     assert "TPM/RPM" in output
+    assert "foundry_usage_reconciliation.xlsx" in output
+    assert "summary/PT1M" in output
+    assert app.REPORT_DESCRIPTIONS["foundry_usage_reconciliation.xlsx"]
+    assert any(
+        item[0] == "foundry_usage_reconciliation.xlsx"
+        for item in app.OUTPUT_TABLE_SPECS
+    )
+
+
+def test_generate_excel_report_appends_diagnostic_on_failure(tmp_path, monkeypatch):
+    report_dir = tmp_path / "report"
+    report_dir.mkdir()
+    (report_dir / "diagnostics.txt").write_text("- existing\n", encoding="utf-8")
+
+    def fail_writer(*args, **kwargs):
+        raise OSError("synthetic failure")
+
+    monkeypatch.setattr(
+        app.excel_report, "write_usage_reconciliation_workbook", fail_writer
+    )
+
+    result = app.generate_excel_report(report_dir, new_api_status="not_configured")
+
+    assert result is None
+    diagnostics = (report_dir / "diagnostics.txt").read_text(encoding="utf-8")
+    assert "Excel workbook generation failed" in diagnostics
+    assert "CSV files remain usable" in diagnostics
+    assert "synthetic failure" in diagnostics
+
+
+def test_workbook_is_included_once_in_report_manifest(tmp_path, monkeypatch):
+    report_dir = tmp_path / "report"
+    report_dir.mkdir()
+    (report_dir / "diagnostics.txt").write_text("", encoding="utf-8")
+
+    def write_synthetic_workbook(directory, **kwargs):
+        path = Path(directory) / "foundry_usage_reconciliation.xlsx"
+        path.write_bytes(b"synthetic workbook")
+        return path
+
+    monkeypatch.setattr(
+        app.excel_report,
+        "write_usage_reconciliation_workbook",
+        write_synthetic_workbook,
+    )
+
+    path = app.generate_excel_report(report_dir, new_api_status="not_configured")
+    app.write_report_guidance(
+        report_dir,
+        start_time_utc="2026-08-16T04:00:00Z",
+        end_time_utc="2026-08-17T04:00:00Z",
+        azure_datapoints=0,
+        new_api_status="not_configured",
+        new_api_records=0,
+    )
+
+    assert path == report_dir / "foundry_usage_reconciliation.xlsx"
+    manifest = json.loads(
+        (report_dir / "report_manifest.json").read_text(encoding="utf-8")
+    )
+    entries = [
+        item
+        for item in manifest["files"]
+        if item["path"] == "foundry_usage_reconciliation.xlsx"
+    ]
+    assert len(entries) == 1
+    assert entries[0]["description"] == app.REPORT_DESCRIPTIONS[path.name]
 
 
 def test_report_guidance_exists_even_without_new_api(tmp_path):
@@ -577,6 +645,10 @@ def test_readme_documents_current_cross_platform_app_and_outputs():
     assert "PT1H" in readme
     assert "NEW_API_ACCESS_TOKEN" in readme
     assert "--new-api-url" in readme
+    assert "foundry_usage_reconciliation.xlsx" in readme
+    assert "核对总览" in readme
+    assert "分钟对账" in readme
+    assert "不是 Azure 最终账单" in readme
     assert "## 项目结构" in readme
     assert "## 二次开发" in readme
     assert "## Roadmap" in readme

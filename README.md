@@ -90,6 +90,7 @@ set NEW_API_ACCESS_TOKEN=
 
 | 文件 | 颗粒度 | 主要用途 |
 |---|---|---|
+| `foundry_usage_reconciliation.xlsx` | 汇总 + `PT1M` | 面向客户的用量核对工作簿，包含总览、分钟差异、Azure 用量和状态明细 |
 | `usage_by_minute.csv` | `PT1M` | 每分钟 RPM、成功/429/4xx/5xx、输入/输出/总 TPM、缓存 TPM |
 | `summary.csv` | 查询窗口汇总 | 按指标和维度汇总请求、Token、延迟等结果 |
 | `requests_by_status.csv` | `PT1M` | 按 HTTP 状态和模型/部署分析失败请求 |
@@ -105,7 +106,15 @@ set NEW_API_ACCESS_TOKEN=
 | `run_info.json` | 运行元数据 | 精确 UTC 窗口、颗粒度、分片、重试、告警和采集状态 |
 | `report_manifest.json` | 报告清单 | 报告文件说明与 New API 采集状态 |
 
-平台指标适合排障和口径核对，但不等于 Azure 最终账单。不要把名称不同的 Token 指标全部直接相加：同一流量可能同时出现在不同指标族或计量口径中。工具不会自动计算 7 折金额。
+Excel 工作簿固定包含五张表：
+
+- `核对总览`：查询窗口、Azure/New API 请求与 Token 汇总、差异及错误状态。
+- `分钟对账`：从 `new_api_azure_comparison.csv` 读取每分钟差异；未配置 New API 时显示说明，不伪造空值。
+- `Azure分钟用量`：从 `usage_by_minute.csv` 读取每分钟 RPM、TPM、缓存和错误状态。
+- `请求状态`：从 `requests_by_status.csv` 读取 Azure 返回的状态与可用维度，敏感标识字段不会复制到工作簿。
+- `字段说明`：解释来源、`PT1M`/`PT1H`、匹配规则、账单边界和诊断日志路线。
+
+Excel 达到行数上限时只截断工作簿中的对应明细，并在第 2 行提示；同目录完整 CSV 不会被截断。平台指标适合排障和口径核对，但不是 Azure 最终账单，也不是客户 7 折金额。不要把名称不同的 Token 指标全部直接相加：同一流量可能同时出现在不同指标族或计量口径中。
 
 ## 项目结构
 
@@ -113,6 +122,7 @@ set NEW_API_ACCESS_TOKEN=
 foundry-usage                  Ubuntu/Debian 启动器
 foundry-usage.cmd              Windows CMD 启动器
 foundry_usage.py               交互、Azure CLI 登录、资源选择、New API 对接和报告说明
+excel_report.py                从脱敏 CSV 生成跨平台 Excel 用量核对工作簿
 azure_foundry_metrics_audit.py Azure Monitor 指标发现、分片采集、标准化和 CSV 输出
 config.example.json            底层采集器示例配置
 run-audit.sh                   底层/兼容入口
@@ -123,6 +133,7 @@ tests/                         时间窗口、字段映射、采集、隐私和�
 
 - 在 `azure_foundry_metrics_audit.py` 的指标分类与摘要逻辑中扩展新的 Azure Monitor 指标。
 - 在 `foundry_usage.py` 的 New API 规范化、字段映射和比较逻辑中适配其他 New API 版本。
+- 在 `excel_report.py` 中扩展展示表、公式和样式；不要在此层引入账单金额假设。
 - 新增输出文件时，同时更新报告描述、终端输出表和测试，确保客户知道字段与颗粒度。
 - 保持敏感字段最小化：不要把 Azure access token、New API 管理员令牌、Prompt、Response、用户名或 IP 写入报告。
 
