@@ -82,7 +82,7 @@ Add tests that remove `new_api_azure_comparison.csv`, cap `max_data_rows=1`, and
 ```python
 assert workbook["分钟对账"]["A4"].value == "New API 未配置"
 assert "完整 CSV" in workbook["Azure分钟用量"]["A2"].value
-assert workbook["Azure分钟用量"].max_row == 5
+assert workbook["Azure分钟用量"].max_row == 4
 assert "subscription" not in combined_text.lower()
 assert "request_id" not in combined_text.lower()
 assert "203.0.113.10" not in combined_text
@@ -406,4 +406,3 @@ git rev-parse v2.0.0^{}
 ```
 
 Expected: the release is public, not draft/prerelease, both assets are listed, `main` matches `origin/main`, and the tag resolves to the verified release commit.
-

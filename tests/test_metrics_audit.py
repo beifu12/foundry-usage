@@ -862,6 +862,7 @@ def test_customer_package_has_runner_docs_and_valid_example_config():
 
     requirements = (PACKAGE_DIR / "requirements.txt").read_text(encoding="utf-8")
     assert "azure-identity" in requirements
+    assert "openpyxl" in requirements
 
     combined = "\n".join(
         (PACKAGE_DIR / name).read_text(encoding="utf-8")
