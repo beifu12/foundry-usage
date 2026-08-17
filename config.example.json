@@ -1,0 +1,13 @@
+{
+  "resource_id": "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/your-foundry-account",
+  "lookback_hours": 720,
+  "interval": "PT1H",
+  "deployment_filter": null,
+  "authentication": {
+    "mode": "device-code"
+  },
+  "include_all_active_metrics": false,
+  "include_metrics": [],
+  "exclude_metrics": [],
+  "max_series": 10000
+}
