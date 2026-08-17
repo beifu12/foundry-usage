@@ -1,6 +1,7 @@
 import json
+import os
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -872,7 +873,12 @@ def test_customer_package_has_runner_docs_and_valid_example_config():
 
 
 def test_customer_zip_matches_package_and_preserves_runner_mode():
-    archive_path = PACKAGE_DIR.parent / "azure-foundry-metrics-audit.zip"
+    configured_archive = os.environ.get("FOUNDRY_USAGE_ARCHIVE")
+    archive_path = (
+        Path(configured_archive)
+        if configured_archive
+        else PACKAGE_DIR.parent / "azure-foundry-metrics-audit.zip"
+    )
     if not archive_path.is_file():
         pytest.skip("distribution ZIP is not part of a source checkout")
 
@@ -880,17 +886,37 @@ def test_customer_zip_matches_package_and_preserves_runner_mode():
 
     with zipfile.ZipFile(archive_path) as archive:
         members = {item.filename: item for item in archive.infolist()}
+        roots = {PurePosixPath(name).parts[0] for name in members}
+        assert roots == {"foundry-usage"}
+        archive_root = roots.pop()
+        excluded_parts = {
+            ".git",
+            ".pytest_cache",
+            ".venv",
+            ".venv-windows",
+            "__pycache__",
+            "outputs",
+        }
         expected_files = {
-            str(Path(PACKAGE_DIR.name) / path.relative_to(PACKAGE_DIR)).replace("\\", "/")
+            f"{archive_root}/{path.relative_to(PACKAGE_DIR).as_posix()}"
             for path in PACKAGE_DIR.rglob("*")
-            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+            if path.is_file()
+            and not excluded_parts.intersection(path.relative_to(PACKAGE_DIR).parts)
+            and path.suffix != ".pyc"
         }
         assert set(members) == expected_files
-        assert all("__pycache__" not in name and ".venv" not in name for name in members)
+        assert f"{archive_root}/excel_report.py" in members
+        assert all(
+            "__pycache__" not in name
+            and ".venv" not in name
+            and ".git/" not in name
+            for name in members
+        )
         for member_name in expected_files:
-            source = PACKAGE_DIR.parent / member_name
+            relative = PurePosixPath(member_name).relative_to(archive_root)
+            source = PACKAGE_DIR.joinpath(*relative.parts)
             assert archive.read(member_name) == source.read_bytes()
-        runner = members[f"{PACKAGE_DIR.name}/run-audit.sh"]
+        runner = members[f"{archive_root}/run-audit.sh"]
         assert ((runner.external_attr >> 16) & 0o777) == 0o755
-        app_runner = members[f"{PACKAGE_DIR.name}/foundry-usage"]
+        app_runner = members[f"{archive_root}/foundry-usage"]
         assert ((app_runner.external_attr >> 16) & 0o777) == 0o755
